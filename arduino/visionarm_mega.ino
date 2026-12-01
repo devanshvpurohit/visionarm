@@ -25,7 +25,7 @@ const uint8_t SERVO_PINS[NUM_JOINTS] = {2, 3, 4, 5, 6};
 
 // Configurable mechanical limits per joint (degrees)
 const int MIN_ANGLES[NUM_JOINTS] = {0, 0, 0, 0, 0};
-const int MAX_ANGLES[NUM_JOINTS] = {180, 150, 150, 180, 90};
+const int MAX_ANGLES[NUM_JOINTS] = {90, 90, 90, 90, 90};
 const int INIT_ANGLES[NUM_JOINTS] = {0, 0, 0, 0, 0};
 
 // Watchdog timeout (ms) when active motion is running without serial traffic

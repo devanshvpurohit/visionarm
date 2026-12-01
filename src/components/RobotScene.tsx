@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Grid, OrbitControls, ContactShadows } from '@react-three/drei';
 import { RotateCcw, Crosshair, Eye, EyeOff } from 'lucide-react';
@@ -107,8 +107,10 @@ export const RobotScene: React.FC<RobotSceneProps> = ({
           </group>
         )}
 
-        {/* 5-Axis Robotic Arm */}
-        <RobotArm angles={angles} config={config} showPivots={showPivots} />
+        {/* 5-Axis Robotic Arm (3D-Printed STL Assembly) */}
+        <Suspense fallback={null}>
+          <RobotArm angles={angles} config={config} showPivots={showPivots} />
+        </Suspense>
 
         {/* IK Target Marker */}
         {ikTarget && (

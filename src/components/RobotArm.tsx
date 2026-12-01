@@ -1,9 +1,8 @@
-import React from 'react';
-import {
-  JointAngles,
-  RobotConfig,
-  servoToKinematicRad,
-} from '../config/robotConfig';
+import React, { useMemo } from 'react';
+import { useLoader } from '@react-three/fiber';
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
+import * as THREE from 'three';
+import { JointAngles, RobotConfig } from '../config/robotConfig';
 
 interface RobotArmProps {
   angles: JointAngles;
@@ -13,15 +12,34 @@ interface RobotArmProps {
 
 const MM = 0.01; // 100 mm = 1.0 Three.js unit
 
+const STL_PATHS = [
+  '/models/stl/mb1.stl',
+  '/models/stl/mb1r.stl',
+  '/models/stl/mb2.stl',
+  '/models/stl/mb3.stl',
+  '/models/stl/mb4.stl',
+  '/models/stl/b1.stl',
+  '/models/stl/b2.stl',
+  '/models/stl/m1.stl',
+  '/models/stl/m2.stl',
+  '/models/stl/f1.stl',
+  '/models/stl/f2.stl',
+  '/models/stl/f2c.stl',
+  '/models/stl/g1.stl',
+  '/models/stl/g2.stl',
+  '/models/stl/g3.stl',
+  '/models/stl/g4.stl',
+] as const;
+
 const JointPivotMarker: React.FC<{ visible: boolean; color?: string }> = ({
   visible,
-  color = '#00e5ff',
+  color = '#22d3ee',
 }) => {
   if (!visible) return null;
   return (
     <group>
       <mesh rotation={[0, 0, Math.PI / 2]}>
-        <torusGeometry args={[0.14, 0.012, 12, 32]} />
+        <torusGeometry args={[0.16, 0.01, 10, 32]} />
         <meshStandardMaterial
           color={color}
           emissive={color}
@@ -31,10 +49,10 @@ const JointPivotMarker: React.FC<{ visible: boolean; color?: string }> = ({
         />
       </mesh>
       <mesh rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.015, 0.015, 0.36, 12]} />
+        <cylinderGeometry args={[0.014, 0.014, 0.44, 12]} />
         <meshStandardMaterial
-          color="#ff7a18"
-          emissive="#ff7a18"
+          color="#fb923c"
+          emissive="#fb923c"
           emissiveIntensity={0.9}
         />
       </mesh>
@@ -47,170 +65,155 @@ export const RobotArm: React.FC<RobotArmProps> = ({
   config,
   showPivots = true,
 }) => {
-  const { links, joints } = config;
+  const geometries = useLoader(STLLoader, [...STL_PATHS]) as THREE.BufferGeometry[];
 
-  const theta1 = servoToKinematicRad(angles.J1, joints.J1);
-  const theta2 = servoToKinematicRad(angles.J2, joints.J2);
-  const theta3 = servoToKinematicRad(angles.J3, joints.J3);
-  const theta4 = servoToKinematicRad(angles.J4, joints.J4);
+  const [
+    mb1,
+    mb1r,
+    mb2,
+    mb3,
+    mb4,
+    b1,
+    b2,
+    m1,
+    m2,
+    f1,
+    f2,
+    f2c,
+    g1,
+    g2,
+    g3,
+    g4,
+  ] = geometries;
 
-  const baseH = links.baseHeight * MM;
-  const shoulderOff = links.shoulderOffset * MM;
-  const upperL = links.upperArm * MM;
-  const foreL = links.forearm * MM;
-  const wristL = links.wristToGripper * MM;
+  const materials = useMemo(() => {
+    return {
+      darkPrint: new THREE.MeshStandardMaterial({
+        color: '#222b38',
+        metalness: 0.35,
+        roughness: 0.52,
+      }),
+      slatePrint: new THREE.MeshStandardMaterial({
+        color: '#344256',
+        metalness: 0.42,
+        roughness: 0.44,
+      }),
+      accentCyan: new THREE.MeshStandardMaterial({
+        color: '#1e3a4c',
+        emissive: '#0891b2',
+        emissiveIntensity: 0.25,
+        metalness: 0.55,
+        roughness: 0.35,
+      }),
+      accentOrange: new THREE.MeshStandardMaterial({
+        color: '#f97316',
+        metalness: 0.45,
+        roughness: 0.38,
+      }),
+      gripperJaw: new THREE.MeshStandardMaterial({
+        color: '#94a3b8',
+        metalness: 0.72,
+        roughness: 0.28,
+      }),
+    };
+  }, []);
 
-  // Gripper finger spread: J5 = 0 deg (closed) -> 0.025, J5 = 90 deg (open) -> 0.14
-  const gripNorm = Math.max(0, Math.min(1, angles.J5 / Math.max(1, joints.J5.maxAngle)));
-  const fingerOffset = 0.028 + gripNorm * 0.11;
+  // Servo angles -> relative radians from CAD 0° assembly pose
+  // J1: +Y rotates base CCW; J2: -X lifts upper arm UP; J3: +X unfolds forearm UP; J4: +X pitches wrist UP
+  const j1Rad = (angles.J1 * Math.PI) / 180;
+  const j2Rad = (-angles.J2 * Math.PI) / 180;
+  const j3Rad = (angles.J3 * Math.PI) / 180;
+  const j4Rad = (angles.J4 * Math.PI) / 180;
 
+  const gripNorm = Math.max(
+    0,
+    Math.min(1, angles.J5 / Math.max(1, config.joints.J5.maxAngle))
+  );
+  const jawSlide = gripNorm * 0.14;
+
+  // CAD assembly offsets (mm) -> Three.js rotated frame (rotation.y = -PI/2 maps CAD +X -> +Z, CAD +Z -> -X)
   return (
-    <group name="visionarm-root">
-      {/* Stationary Base Pedestal */}
-      <mesh position={[0, 0.06, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.58, 0.65, 0.12, 40]} />
-        <meshStandardMaterial color="#181f2a" metalness={0.85} roughness={0.35} />
-      </mesh>
+    <group name="compact-robot-arm-stl">
+      {/* Stationary Base Assembly (floor at Y = 0, J1 axis at X=0, Z=0) */}
+      <group rotation={[0, -Math.PI / 2, 0]} scale={[MM, MM, MM]}>
+        <group position={[190, 76, 182.5]}>
+          <mesh geometry={mb1} material={materials.darkPrint} castShadow receiveShadow />
+          <mesh geometry={mb1r} material={materials.accentCyan} castShadow receiveShadow />
+          <mesh geometry={mb2} material={materials.slatePrint} castShadow receiveShadow />
+          <mesh geometry={mb3} material={materials.slatePrint} castShadow receiveShadow />
+          <mesh geometry={mb4} material={materials.darkPrint} castShadow receiveShadow />
+        </group>
+      </group>
 
-      {/* Base Accent Ring */}
-      <mesh position={[0, 0.125, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.52, 0.012, 12, 48]} />
-        <meshStandardMaterial
-          color="#00e5ff"
-          emissive="#00e5ff"
-          emissiveIntensity={0.8}
-        />
-      </mesh>
+      {/* J1: Rotating Base Turret */}
+      <group rotation={[0, j1Rad, 0]}>
+        <group rotation={[0, -Math.PI / 2, 0]} scale={[MM, MM, MM]}>
+          <group position={[190, 76, 182.5]}>
+            <mesh geometry={b1} material={materials.slatePrint} castShadow receiveShadow />
+            <mesh geometry={b2} material={materials.slatePrint} castShadow receiveShadow />
+          </group>
+        </group>
 
-      {/* J1: Rotating Turret Base */}
-      <group rotation={[0, theta1, 0]}>
-        <mesh position={[0, baseH * 0.5, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[0.38, 0.46, baseH - 0.1, 32]} />
-          <meshStandardMaterial color="#252f3f" metalness={0.82} roughness={0.28} />
-        </mesh>
-
-        {/* Shoulder Yoke Brackets */}
-        <mesh position={[-0.18, baseH - 0.08, 0]} castShadow>
-          <boxGeometry args={[0.08, 0.28, 0.24]} />
-          <meshStandardMaterial color="#323f54" metalness={0.85} roughness={0.25} />
-        </mesh>
-        <mesh position={[0.18, baseH - 0.08, 0]} castShadow>
-          <boxGeometry args={[0.08, 0.28, 0.24]} />
-          <meshStandardMaterial color="#323f54" metalness={0.85} roughness={0.25} />
-        </mesh>
-
-        {/* Base Pivot Marker */}
         {showPivots && (
-          <mesh position={[0, 0.14, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.42, 0.01, 10, 36]} />
+          <mesh position={[0, 0.45, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.38, 0.01, 10, 36]} />
             <meshStandardMaterial
-              color="#00e5ff"
-              emissive="#00e5ff"
+              color="#22d3ee"
+              emissive="#22d3ee"
               emissiveIntensity={1.1}
             />
           </mesh>
         )}
 
-        {/* J2: Shoulder Assembly */}
-        <group position={[0, baseH, shoulderOff]} rotation={[theta2, 0, 0]}>
-          <JointPivotMarker visible={showPivots} color="#00e5ff" />
+        {/* J2: Shoulder Pivot (at CAD Y=0 -> Three Y=76mm) */}
+        <group position={[0, 76 * MM, 0]} rotation={[j2Rad, 0, 0]}>
+          <JointPivotMarker visible={showPivots} color="#22d3ee" />
 
-          {/* Shoulder Servo Cylinder */}
-          <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-            <cylinderGeometry args={[0.13, 0.13, 0.34, 24]} />
-            <meshStandardMaterial color="#141a24" metalness={0.9} roughness={0.25} />
-          </mesh>
+          <group rotation={[0, -Math.PI / 2, 0]} scale={[MM, MM, MM]}>
+            <group position={[190, 0, 182.5]}>
+              <mesh geometry={m1} material={materials.slatePrint} castShadow receiveShadow />
+              <mesh geometry={m2} material={materials.slatePrint} castShadow receiveShadow />
+            </group>
+          </group>
 
-          {/* Upper Arm Dual Spars */}
-          <mesh position={[-0.085, upperL * 0.5, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.06, upperL, 0.16]} />
-            <meshStandardMaterial color="#4a586e" metalness={0.88} roughness={0.22} />
-          </mesh>
-          <mesh position={[0.085, upperL * 0.5, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.06, upperL, 0.16]} />
-            <meshStandardMaterial color="#4a586e" metalness={0.88} roughness={0.22} />
-          </mesh>
+          {/* J3: Elbow Pivot (90mm forward along upper arm) */}
+          <group position={[0, 0, 90 * MM]} rotation={[j3Rad, 0, 0]}>
+            <JointPivotMarker visible={showPivots} color="#22d3ee" />
 
-          {/* Upper Arm Orange Industrial Accent */}
-          <mesh position={[0, upperL * 0.5, 0.085]} castShadow>
-            <boxGeometry args={[0.11, upperL * 0.65, 0.025]} />
-            <meshStandardMaterial
-              color="#ff7a18"
-              metalness={0.6}
-              roughness={0.35}
-            />
-          </mesh>
+            <group rotation={[0, -Math.PI / 2, 0]} scale={[MM, MM, MM]}>
+              <group position={[100, 0, 182.5]}>
+                <mesh geometry={f1} material={materials.darkPrint} castShadow receiveShadow />
+                <mesh geometry={f2} material={materials.darkPrint} castShadow receiveShadow />
+                <mesh geometry={f2c} material={materials.accentOrange} castShadow receiveShadow />
+              </group>
+            </group>
 
-          {/* J3: Elbow Assembly */}
-          <group position={[0, upperL, 0]} rotation={[theta3, 0, 0]}>
-            <JointPivotMarker visible={showPivots} color="#00e5ff" />
+            {/* J4: Wrist Pivot */}
+            <group position={[-1.5 * MM, 35.6 * MM, -82 * MM]} rotation={[j4Rad, 0, 0]}>
+              <JointPivotMarker visible={showPivots} color="#fb923c" />
 
-            {/* Elbow Housing */}
-            <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-              <cylinderGeometry args={[0.11, 0.11, 0.28, 24]} />
-              <meshStandardMaterial color="#1b2330" metalness={0.9} roughness={0.24} />
-            </mesh>
-
-            {/* Forearm Link */}
-            <mesh position={[0, foreL * 0.5, 0]} castShadow receiveShadow>
-              <boxGeometry args={[0.13, foreL, 0.13]} />
-              <meshStandardMaterial color="#5b6b84" metalness={0.86} roughness={0.24} />
-            </mesh>
-            <mesh position={[0, foreL * 0.5, -0.072]} castShadow>
-              <boxGeometry args={[0.06, foreL * 0.72, 0.02]} />
-              <meshStandardMaterial
-                color="#00e5ff"
-                emissive="#00e5ff"
-                emissiveIntensity={0.45}
-                metalness={0.7}
-                roughness={0.25}
-              />
-            </mesh>
-
-            {/* J4: Wrist Assembly */}
-            <group position={[0, foreL, 0]} rotation={[theta4, 0, 0]}>
-              <JointPivotMarker visible={showPivots} color="#ff7a18" />
-
-              {/* Wrist Servo Hub */}
-              <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-                <cylinderGeometry args={[0.085, 0.085, 0.22, 20]} />
-                <meshStandardMaterial color="#161d27" metalness={0.9} roughness={0.25} />
-              </mesh>
-
-              {/* Wrist Neck */}
-              <mesh position={[0, wristL * 0.35, 0]} castShadow>
-                <cylinderGeometry args={[0.065, 0.08, wristL * 0.55, 20]} />
-                <meshStandardMaterial color="#38465b" metalness={0.85} roughness={0.28} />
-              </mesh>
-
-              {/* Gripper Palm Base */}
-              <mesh position={[0, wristL * 0.65, 0]} castShadow>
-                <boxGeometry args={[0.28, 0.07, 0.12]} />
-                <meshStandardMaterial color="#202938" metalness={0.88} roughness={0.26} />
-              </mesh>
-
-              {/* J5: Left Movable Finger */}
-              <group position={[-fingerOffset, wristL * 0.72, 0]}>
-                <mesh position={[0, wristL * 0.18, 0]} castShadow>
-                  <boxGeometry args={[0.035, wristL * 0.36, 0.08]} />
-                  <meshStandardMaterial color="#8fa3bf" metalness={0.9} roughness={0.2} />
-                </mesh>
-                <mesh position={[0.01, wristL * 0.36, 0]} castShadow>
-                  <boxGeometry args={[0.025, 0.06, 0.07]} />
-                  <meshStandardMaterial color="#ff7a18" metalness={0.5} roughness={0.4} />
-                </mesh>
+              <group rotation={[0, -Math.PI / 2, 0]} scale={[MM, MM, MM]}>
+                <group position={[182, -35.6, 181]}>
+                  <mesh geometry={g1} material={materials.slatePrint} castShadow receiveShadow />
+                  <mesh geometry={g2} material={materials.accentCyan} castShadow receiveShadow />
+                </group>
               </group>
 
-              {/* J5: Right Movable Finger */}
-              <group position={[fingerOffset, wristL * 0.72, 0]}>
-                <mesh position={[0, wristL * 0.18, 0]} castShadow>
-                  <boxGeometry args={[0.035, wristL * 0.36, 0.08]} />
-                  <meshStandardMaterial color="#8fa3bf" metalness={0.9} roughness={0.2} />
-                </mesh>
-                <mesh position={[-0.01, wristL * 0.36, 0]} castShadow>
-                  <boxGeometry args={[0.025, 0.06, 0.07]} />
-                  <meshStandardMaterial color="#ff7a18" metalness={0.5} roughness={0.4} />
-                </mesh>
+              {/* J5: Left & Right Gripper Jaws */}
+              <group position={[-jawSlide, 0, 0]}>
+                <group rotation={[0, -Math.PI / 2, 0]} scale={[MM, MM, MM]}>
+                  <group position={[182, -35.6, 181]}>
+                    <mesh geometry={g3} material={materials.gripperJaw} castShadow />
+                  </group>
+                </group>
+              </group>
+
+              <group position={[jawSlide, 0, 0]}>
+                <group rotation={[0, -Math.PI / 2, 0]} scale={[MM, MM, MM]}>
+                  <group position={[182, -35.6, 181]}>
+                    <mesh geometry={g4} material={materials.gripperJaw} castShadow />
+                  </group>
+                </group>
               </group>
             </group>
           </group>
