@@ -103,8 +103,8 @@ export const Dashboard: React.FC = () => {
   const [safetyBanner, setSafetyBanner] = useState<string | null>(null);
 
   // IK state
-  const [ikTarget, setIkTarget] = useState<Vec3Mm>({ x: 0, y: 240, z: 160 });
-  const [ikPitchDeg, setIkPitchDeg] = useState(90);
+  const [ikTarget, setIkTarget] = useState<Vec3Mm>({ x: 55, y: 150, z: 75 });
+  const [ikPitchDeg, setIkPitchDeg] = useState(45);
   const [ikStatus, setIkStatus] = useState<{
     reachable: boolean;
     message: string;
@@ -1327,8 +1327,8 @@ export const Dashboard: React.FC = () => {
                 </div>
 
                 {(['x', 'y', 'z'] as const).map((axis) => {
-                  const min = axis === 'y' ? 25 : -260;
-                  const max = axis === 'y' ? 400 : 260;
+                  const min = axis === 'y' ? 20 : 0;
+                  const max = axis === 'y' ? 280 : 200;
                   return (
                     <label key={axis} className="flex flex-col gap-1 text-xs">
                       <span className="flex justify-between font-mono">
@@ -1363,8 +1363,8 @@ export const Dashboard: React.FC = () => {
                   </span>
                   <input
                     type="range"
-                    min={30}
-                    max={150}
+                    min={0}
+                    max={90}
                     step={5}
                     value={ikPitchDeg}
                     onChange={(e) => setIkPitchDeg(Number(e.target.value))}

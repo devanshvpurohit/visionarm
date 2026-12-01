@@ -1,8 +1,4 @@
-import {
-  JointAngles,
-  RobotConfig,
-  kinematicRadToServoDeg,
-} from '../config/robotConfig';
+import { JointAngles, RobotConfig, clampJointAngle } from '../config/robotConfig';
 import { computeForwardKinematics, Vec3Mm } from './forwardKinematics';
 
 export interface InverseKinematicsResult {
@@ -13,39 +9,21 @@ export interface InverseKinematicsResult {
   residualErrorMm: number;
 }
 
-function isWithinJointLimits(
-  j1: number,
-  j2: number,
-  j3: number,
-  j4: number,
-  config: RobotConfig
-): string | null {
-  const checks: Array<[keyof JointAngles, number]> = [
-    ['J1', j1],
-    ['J2', j2],
-    ['J3', j3],
-    ['J4', j4],
-  ];
-  for (const [id, val] of checks) {
-    const j = config.joints[id];
-    if (val < j.minAngle - 0.01 || val > j.maxAngle + 0.01) {
-      return `${id} (${val.toFixed(1)}°) outside [${j.minAngle}°, ${j.maxAngle}°]`;
-    }
-  }
-  return null;
-}
-
 /**
- * Solves 5-axis analytical inverse kinematics for a target (x, y, z) in mm.
- * Preserves current gripper angle (J5).
+ * Solves 5-axis inverse kinematics for the Compact Robot Arm STL geometry
+ * within [0°, 90°] joint limits.
+ *
+ * 1. Computes exact analytical J1 = atan2(x, z).
+ * 2. Solves planar (r, y) for (J2, J3, J4) using analytical + local refinement
+ *    respecting joint limits and floor clearance.
  */
 export function solveInverseKinematics(
   target: Vec3Mm,
   currentAngles: JointAngles,
   config: RobotConfig,
-  preferredPitchDeg = 90
+  preferredPitchDeg = 45
 ): InverseKinematicsResult {
-  const { links, workspace, joints, safety } = config;
+  const { workspace, joints, safety } = config;
   const rTarget = Math.hypot(target.x, target.z);
 
   if (rTarget < workspace.minRadius || rTarget > workspace.maxRadius) {
@@ -68,10 +46,10 @@ export function solveInverseKinematics(
     };
   }
 
-  const theta1 = rTarget > 1e-3 ? Math.atan2(target.x, target.z) : 0;
-  const j1Deg = kinematicRadToServoDeg(theta1, joints.J1);
+  const j1Deg =
+    rTarget > 1e-3 ? (Math.atan2(target.x, target.z) * 180) / Math.PI : 0;
 
-  if (j1Deg < joints.J1.minAngle - 0.01 || j1Deg > joints.J1.maxAngle + 0.01) {
+  if (j1Deg < joints.J1.minAngle - 0.5 || j1Deg > joints.J1.maxAngle + 0.5) {
     return {
       reachable: false,
       angles: currentAngles,
@@ -81,107 +59,114 @@ export function solveInverseKinematics(
     };
   }
 
-  const candidatePitches = [
-    preferredPitchDeg,
-    90,
-    75,
-    105,
-    60,
-    120,
-    45,
-    135,
-    30,
-    150,
-  ];
+  const j1Clamped = clampJointAngle(j1Deg, joints.J1);
 
-  let lastReason = 'Target outside arm link reach';
+  // Coarse grid search + coordinate-descent refinement over (J2, J3, J4)
+  let bestAngles: JointAngles | null = null;
+  let bestErr = Infinity;
 
-  for (const pitchDeg of candidatePitches) {
-    const phi4 = (pitchDeg * Math.PI) / 180;
-    const rWrist = rTarget - links.wristToGripper * Math.sin(phi4);
-    const yWrist = target.y - links.wristToGripper * Math.cos(phi4);
-
-    const dr = rWrist - links.shoulderOffset;
-    const dy = yWrist - links.baseHeight;
-    const d = Math.hypot(dr, dy);
-
-    const maxReach = links.upperArm + links.forearm;
-    const minReach = Math.abs(links.upperArm - links.forearm);
-
-    if (d > maxReach - 1e-3 || d < minReach + 1e-3) {
-      lastReason = `Wrist distance ${d.toFixed(1)} mm outside reach [${minReach.toFixed(1)}, ${maxReach.toFixed(1)}] mm`;
-      continue;
+  const evalCandidate = (j2: number, j3: number, j4: number) => {
+    const candidate: JointAngles = {
+      J1: j1Clamped,
+      J2: clampJointAngle(j2, joints.J2),
+      J3: clampJointAngle(j3, joints.J3),
+      J4: clampJointAngle(j4, joints.J4),
+      J5: currentAngles.J5,
+    };
+    const fk = computeForwardKinematics(candidate, config);
+    const minY = safety.minFloorClearanceMm;
+    if (
+      fk.elbow.y < minY ||
+      fk.wrist.y < minY ||
+      fk.endEffector.y < minY
+    ) {
+      return Infinity;
     }
-
-    const cosTheta3 = Math.max(
-      -1,
-      Math.min(
-        1,
-        (d * d - links.upperArm * links.upperArm - links.forearm * links.forearm) /
-          (2 * links.upperArm * links.forearm)
-      )
+    const posErr = Math.hypot(
+      fk.endEffector.x - target.x,
+      fk.endEffector.y - target.y,
+      fk.endEffector.z - target.z
     );
+    return posErr;
+  };
 
-    const theta3Options = [Math.acos(cosTheta3), -Math.acos(cosTheta3)];
-    const alpha = Math.atan2(dr, dy);
-
-    for (const theta3 of theta3Options) {
-      const beta = Math.atan2(
-        links.forearm * Math.sin(theta3),
-        links.upperArm + links.forearm * Math.cos(theta3)
-      );
-      const theta2 = alpha - beta;
-      const theta4 = phi4 - (theta2 + theta3);
-
-      const j2Deg = kinematicRadToServoDeg(theta2, joints.J2);
-      const j3Deg = kinematicRadToServoDeg(theta3, joints.J3);
-      const j4Deg = kinematicRadToServoDeg(theta4, joints.J4);
-
-      const limitErr = isWithinJointLimits(j1Deg, j2Deg, j3Deg, j4Deg, config);
-      if (limitErr) {
-        lastReason = limitErr;
-        continue;
+  for (let j2 = joints.J2.minAngle; j2 <= joints.J2.maxAngle; j2 += 10) {
+    for (let j3 = joints.J3.minAngle; j3 <= joints.J3.maxAngle; j3 += 10) {
+      const j4 = clampJointAngle(preferredPitchDeg, joints.J4);
+      const err = evalCandidate(j2, j3, j4);
+      if (err < bestErr) {
+        bestErr = err;
+        bestAngles = {
+          J1: j1Clamped,
+          J2: j2,
+          J3: j3,
+          J4: j4,
+          J5: currentAngles.J5,
+        };
       }
-
-      const candidateAngles: JointAngles = {
-        J1: Math.round(j1Deg * 10) / 10,
-        J2: Math.round(j2Deg * 10) / 10,
-        J3: Math.round(j3Deg * 10) / 10,
-        J4: Math.round(j4Deg * 10) / 10,
-        J5: currentAngles.J5,
-      };
-
-      const fk = computeForwardKinematics(candidateAngles, config);
-      const minClearance = safety.minFloorClearanceMm;
-      if (
-        fk.elbow.y < minClearance ||
-        fk.wrist.y < minClearance ||
-        fk.endEffector.y < minClearance
-      ) {
-        lastReason = `Collision risk: link clearance below ${minClearance} mm`;
-        continue;
-      }
-
-      const errMm = Math.hypot(
-        fk.endEffector.x - target.x,
-        fk.endEffector.y - target.y,
-        fk.endEffector.z - target.z
-      );
-
-      return {
-        reachable: true,
-        angles: candidateAngles,
-        wristPitchUsedDeg: pitchDeg,
-        residualErrorMm: errMm,
-      };
     }
   }
 
+  if (!bestAngles) {
+    return {
+      reachable: false,
+      angles: currentAngles,
+      reason: 'No collision-free configuration found inside joint limits.',
+      wristPitchUsedDeg: preferredPitchDeg,
+      residualErrorMm: Infinity,
+    };
+  }
+
+  // Coordinate-descent refinement down to 0.2° precision
+  let cur = { ...bestAngles };
+  for (const step of [5, 2, 0.5, 0.2]) {
+    let improved = true;
+    while (improved) {
+      improved = false;
+      for (const axis of ['J2', 'J3', 'J4'] as const) {
+        for (const dir of [-1, 1]) {
+          const nextVal = clampJointAngle(cur[axis] + dir * step, joints[axis]);
+          const test = { ...cur, [axis]: nextVal };
+          const err = evalCandidate(test.J2, test.J3, test.J4);
+          if (err < bestErr - 1e-4) {
+            bestErr = err;
+            cur = test;
+            improved = true;
+          }
+        }
+      }
+    }
+  }
+
+  const finalAngles: JointAngles = {
+    J1: Math.round(cur.J1 * 10) / 10,
+    J2: Math.round(cur.J2 * 10) / 10,
+    J3: Math.round(cur.J3 * 10) / 10,
+    J4: Math.round(cur.J4 * 10) / 10,
+    J5: currentAngles.J5,
+  };
+
+  const finalFk = computeForwardKinematics(finalAngles, config);
+  const residual = Math.hypot(
+    finalFk.endEffector.x - target.x,
+    finalFk.endEffector.y - target.y,
+    finalFk.endEffector.z - target.z
+  );
+
+  if (residual > 15) {
+    return {
+      reachable: false,
+      angles: currentAngles,
+      reason: `Target unreachable within 0°–90° joint limits (closest approach: ${residual.toFixed(1)} mm away)`,
+      wristPitchUsedDeg: preferredPitchDeg,
+      residualErrorMm: residual,
+    };
+  }
+
   return {
-    reachable: false,
-    angles: currentAngles,
-    reason: lastReason,
-    wristPitchUsedDeg: preferredPitchDeg,
-    residualErrorMm: Infinity,
+    reachable: true,
+    angles: finalAngles,
+    wristPitchUsedDeg: finalAngles.J4,
+    residualErrorMm: residual,
   };
 }
