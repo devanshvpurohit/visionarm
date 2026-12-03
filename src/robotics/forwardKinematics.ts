@@ -28,7 +28,7 @@ export function computeForwardKinematics(
 
   const j1 = (angles.J1 * Math.PI) / 180;
   const j2 = (-angles.J2 * Math.PI) / 180;
-  const j3 = (angles.J3 * Math.PI) / 180;
+  const j3 = ((180 - angles.J3) * Math.PI) / 180;
   const j4 = (angles.J4 * Math.PI) / 180;
 
   const sin1 = Math.sin(j1);

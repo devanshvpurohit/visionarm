@@ -11,6 +11,9 @@ interface WebcamPanelProps {
   gesture: DetectedGesture;
   confidence: number;
   mediapipeReady: boolean;
+  videoDevices: MediaDeviceInfo[];
+  selectedDeviceId: string;
+  onSelectDevice: (deviceId: string) => void;
   onToggleCamera: () => void;
 }
 
@@ -23,6 +26,9 @@ export const WebcamPanel: React.FC<WebcamPanelProps> = ({
   gesture,
   confidence,
   mediapipeReady,
+  videoDevices,
+  selectedDeviceId,
+  onSelectDevice,
   onToggleCamera,
 }) => {
   return (
@@ -34,26 +40,42 @@ export const WebcamPanel: React.FC<WebcamPanelProps> = ({
             Webcam & Hand Landmarks
           </span>
         </div>
-        <button
-          onClick={onToggleCamera}
-          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-            cameraActive
-              ? 'border border-red-500/50 bg-red-500/15 text-red-300 hover:bg-red-500/25'
-              : 'border border-cyan-500/50 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
-          }`}
-        >
-          {cameraActive ? (
-            <>
-              <CameraOff className="h-3.5 w-3.5" />
-              Stop Cam
-            </>
-          ) : (
-            <>
-              <Camera className="h-3.5 w-3.5" />
-              Start Cam
-            </>
+        <div className="flex items-center gap-1.5">
+          {videoDevices.length > 0 && (
+            <select
+              value={selectedDeviceId}
+              onChange={(e) => onSelectDevice(e.target.value)}
+              className="max-w-[140px] truncate rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 focus:border-cyan-500/50 focus:outline-none"
+              title="Select camera device"
+            >
+              {videoDevices.map((dev, idx) => (
+                <option key={dev.deviceId || idx} value={dev.deviceId}>
+                  {dev.label || `Camera ${idx + 1}`}
+                </option>
+              ))}
+            </select>
           )}
-        </button>
+          <button
+            onClick={onToggleCamera}
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+              cameraActive
+                ? 'border border-red-500/50 bg-red-500/15 text-red-300 hover:bg-red-500/25'
+                : 'border border-cyan-500/50 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
+            }`}
+          >
+            {cameraActive ? (
+              <>
+                <CameraOff className="h-3.5 w-3.5" />
+                Stop Cam
+              </>
+            ) : (
+              <>
+                <Camera className="h-3.5 w-3.5" />
+                Start Cam
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-slate-800 bg-slate-950">

@@ -122,9 +122,19 @@ export const JointControl: React.FC<JointControlProps> = ({
                   min={joint.minAngle}
                   max={joint.maxAngle}
                   step={1}
-                  value={target}
+                  value={
+                    id === 'J3'
+                      ? joint.maxAngle + joint.minAngle - target
+                      : target
+                  }
                   disabled={emergencyStopped}
-                  onChange={(e) => onChangeJoint(id, Number(e.target.value))}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    onChangeJoint(
+                      id,
+                      id === 'J3' ? joint.maxAngle + joint.minAngle - v : v
+                    );
+                  }}
                   className="robot-slider flex-1"
                 />
 
@@ -162,9 +172,13 @@ export const JointControl: React.FC<JointControlProps> = ({
               </div>
 
               <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-500">
-                <span>Min {joint.minAngle}°</span>
+                <span>
+                  {id === 'J3' ? `Start ${joint.maxAngle}°` : `Min ${joint.minAngle}°`}
+                </span>
                 <span>Target {Math.round(target)}°</span>
-                <span>Max {joint.maxAngle}°</span>
+                <span>
+                  {id === 'J3' ? `End ${joint.minAngle}°` : `Max ${joint.maxAngle}°`}
+                </span>
               </div>
 
               {isEditing && (

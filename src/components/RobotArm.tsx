@@ -119,10 +119,10 @@ export const RobotArm: React.FC<RobotArmProps> = ({
   }, []);
 
   // Servo angles -> relative radians from CAD 0° assembly pose
-  // J1: +Y rotates base CCW; J2: -X lifts upper arm UP; J3: +X unfolds forearm UP; J4: +X pitches wrist UP
+  // J1: +Y rotates base CCW; J2: -X lifts upper arm UP; J3: 180->0 unfolds forearm UP; J4: +X pitches wrist UP
   const j1Rad = (angles.J1 * Math.PI) / 180;
   const j2Rad = (-angles.J2 * Math.PI) / 180;
-  const j3Rad = (angles.J3 * Math.PI) / 180;
+  const j3Rad = ((180 - angles.J3) * Math.PI) / 180;
   const j4Rad = (angles.J4 * Math.PI) / 180;
 
   const gripNorm = Math.max(

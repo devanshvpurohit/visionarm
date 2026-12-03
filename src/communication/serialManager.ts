@@ -49,10 +49,10 @@ export class SerialManager {
   private protocolMode: SerialProtocolMode = 'M_SPACE';
   private motorToJointMap: Record<number, JointId> = {
     1: 'J1',
-    2: 'J2',
-    3: 'J3',
-    4: 'J4',
-    5: 'J5',
+    4: 'J2',
+    5: 'J3',
+    2: 'J4',
+    3: 'J5',
   };
 
   constructor(callbacks: SerialManagerCallbacks) {
@@ -231,11 +231,15 @@ export class SerialManager {
     }
   }
 
-  public async sendHome(): Promise<boolean> {
+  public async sendHome(initialAngles?: Record<JointId, number>): Promise<boolean> {
     if (this.protocolMode === 'M_SPACE') {
-      // User sketch HOME sets all motors to 90; send M1..M5 0 for Zero All
-      for (let i = 1; i <= 5; i++) {
-        await this.sendRaw(`M${i} 0`);
+      const ids: JointId[] = ['J1', 'J2', 'J3', 'J4', 'J5'];
+      for (const id of ids) {
+        const motorNum = Object.entries(this.motorToJointMap).find(
+          ([, j]) => j === id
+        )?.[0] ?? id.slice(1);
+        const angle = initialAngles ? initialAngles[id] : id === 'J3' ? 180 : 0;
+        await this.sendRaw(`M${motorNum} ${Math.round(angle)}`);
       }
       return true;
     }

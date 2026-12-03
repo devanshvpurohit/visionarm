@@ -156,6 +156,8 @@ export const Dashboard: React.FC = () => {
 
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [mediapipeReady, setMediapipeReady] = useState(false);
   const [midasReady, setMidasReady] = useState(false);
   const [midasLoading, setMidasLoading] = useState(false);
@@ -379,7 +381,13 @@ export const Dashboard: React.FC = () => {
     setSafetyBanner(null);
     addSystemLog('INFO', 'All 5 joints commanded to 0°');
     if (serialConnected && serialManagerRef.current) {
-      void serialManagerRef.current.sendHome();
+      void serialManagerRef.current.sendHome({
+        J1: config.joints.J1.initialAngle,
+        J2: config.joints.J2.initialAngle,
+        J3: config.joints.J3.initialAngle,
+        J4: config.joints.J4.initialAngle,
+        J5: config.joints.J5.initialAngle,
+      });
     }
   }, [config, emergencyStopped, serialConnected, addSystemLog]);
 
@@ -471,6 +479,33 @@ export const Dashboard: React.FC = () => {
     [ikTarget, ikPitchDeg, config, currentSafetyState, addSystemLog]
   );
 
+  // Enumerate available cameras
+  const refreshVideoDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter((d) => d.kind === 'videoinput');
+      setVideoDevices(cams);
+      setSelectedDeviceId((prev) => {
+        if (prev && cams.some((c) => c.deviceId === prev)) return prev;
+        return cams[0]?.deviceId ?? '';
+      });
+    } catch {
+      // Ignore enumerate errors before permission
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshVideoDevices();
+    navigator.mediaDevices?.addEventListener('devicechange', refreshVideoDevices);
+    return () => {
+      navigator.mediaDevices?.removeEventListener(
+        'devicechange',
+        refreshVideoDevices
+      );
+    };
+  }, [refreshVideoDevices]);
+
   // Camera + MediaPipe + MiDaS Lifecycle
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -486,24 +521,39 @@ export const Dashboard: React.FC = () => {
     addSystemLog('INFO', 'Webcam stopped');
   }, [addSystemLog]);
 
-  const startCamera = useCallback(async () => {
-    setCameraError(null);
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError('getUserMedia not available (HTTPS required).');
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+  const startCamera = useCallback(
+    async (deviceIdOverride?: string) => {
+      setCameraError(null);
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError('getUserMedia not available (HTTPS required).');
+        return;
       }
-      setCameraActive(true);
-      addSystemLog('INFO', 'Webcam stream started');
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+      const targetId = deviceIdOverride ?? selectedDeviceId;
+      try {
+        const videoConstraints: MediaTrackConstraints = targetId
+          ? {
+              deviceId: { exact: targetId },
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+            }
+          : { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' };
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: videoConstraints,
+          audio: false,
+        });
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        setCameraActive(true);
+        void refreshVideoDevices();
+        addSystemLog('INFO', 'Webcam stream started');
 
       if (!handTrackerRef.current.isReady()) {
         try {
@@ -540,7 +590,17 @@ export const Dashboard: React.FC = () => {
       setCameraError(msg);
       addSystemLog('ERROR', `Camera: ${msg}`);
     }
-  }, [addSystemLog]);
+  }, [addSystemLog, selectedDeviceId, refreshVideoDevices]);
+
+  const handleSelectCameraDevice = useCallback(
+    (deviceId: string) => {
+      setSelectedDeviceId(deviceId);
+      if (cameraActive) {
+        void startCamera(deviceId);
+      }
+    },
+    [cameraActive, startCamera]
+  );
 
   // Hand Tracking + Gesture Loop
   useEffect(() => {
@@ -1080,6 +1140,9 @@ export const Dashboard: React.FC = () => {
                   gesture={detectedGesture}
                   confidence={gestureConfidence}
                   mediapipeReady={mediapipeReady}
+                  videoDevices={videoDevices}
+                  selectedDeviceId={selectedDeviceId}
+                  onSelectDevice={handleSelectCameraDevice}
                   onToggleCamera={() =>
                     cameraActive ? stopCamera() : void startCamera()
                   }
@@ -1225,6 +1288,9 @@ export const Dashboard: React.FC = () => {
                   gesture={detectedGesture}
                   confidence={gestureConfidence}
                   mediapipeReady={mediapipeReady}
+                  videoDevices={videoDevices}
+                  selectedDeviceId={selectedDeviceId}
+                  onSelectDevice={handleSelectCameraDevice}
                   onToggleCamera={() =>
                     cameraActive ? stopCamera() : void startCamera()
                   }
@@ -1252,6 +1318,9 @@ export const Dashboard: React.FC = () => {
                 gesture={detectedGesture}
                 confidence={gestureConfidence}
                 mediapipeReady={mediapipeReady}
+                videoDevices={videoDevices}
+                selectedDeviceId={selectedDeviceId}
+                onSelectDevice={handleSelectCameraDevice}
                 onToggleCamera={() =>
                   cameraActive ? stopCamera() : void startCamera()
                 }

@@ -6,6 +6,7 @@ export type AiInputAxis =
   | 'MIDAS_Z'
   | 'WRIST_ROLL'
   | 'PINCH'
+  | 'FIST_OPEN_CLOSE'
   | 'NONE';
 
 export interface MotorAxisMapping {
@@ -18,7 +19,7 @@ export type MotorMappingConfig = Record<JointId, MotorAxisMapping>;
 export const DEFAULT_MOTOR_MAPPING: MotorMappingConfig = {
   J1: { source: 'HAND_X', invert: false },
   J2: { source: 'HAND_Y', invert: false },
-  J3: { source: 'MIDAS_Z', invert: false },
+  J3: { source: 'MIDAS_Z', invert: true },
   J4: { source: 'WRIST_ROLL', invert: false },
   J5: { source: 'PINCH', invert: false },
 };

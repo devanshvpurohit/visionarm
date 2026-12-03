@@ -211,7 +211,8 @@ export const GesturePanel: React.FC<GesturePanelProps> = ({
                   <option value="HAND_Y">Hand Y</option>
                   <option value="MIDAS_Z">MiDaS Z (Depth)</option>
                   <option value="WRIST_ROLL">Wrist Roll</option>
-                  <option value="PINCH">Pinch / Palm</option>
+                  <option value="PINCH">Pinch (Precision)</option>
+                  <option value="FIST_OPEN_CLOSE">Fist / Open Palm</option>
                   <option value="NONE">Disabled</option>
                 </select>
               </div>

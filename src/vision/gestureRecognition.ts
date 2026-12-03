@@ -118,19 +118,18 @@ export class GestureInterpreter {
     const middleExt = isFingerExtended(landmarks, 12, 10);
     const ringExt = isFingerExtended(landmarks, 16, 14);
     const littleExt = isFingerExtended(landmarks, 20, 18);
-    const extendedCount =
-      (indexExt ? 1 : 0) +
-      (middleExt ? 1 : 0) +
-      (ringExt ? 1 : 0) +
-      (littleExt ? 1 : 0);
+    const otherExtendedCount =
+      (middleExt ? 1 : 0) + (ringExt ? 1 : 0) + (littleExt ? 1 : 0);
+    const extendedCount = (indexExt ? 1 : 0) + otherExtendedCount;
 
+    // Strictly separate CLOSED_FIST (all 4 fingers curled) from PINCH (thumb+index close while >=2 other fingers extended)
     let gesture: DetectedGesture = 'PRECISION';
-    if (pinchRatio < 0.36 && (middleExt || ringExt)) {
+    if (extendedCount === 0) {
+      gesture = 'CLOSED_FIST';
+    } else if (pinchRatio < 0.38 && otherExtendedCount >= 2) {
       gesture = 'PINCH';
     } else if (extendedCount >= 4) {
       gesture = 'OPEN_PALM';
-    } else if (extendedCount === 0 && pinchRatio < 0.55) {
-      gesture = 'CLOSED_FIST';
     }
 
     const dz = config.safety.gestureDeadZone;
@@ -175,11 +174,15 @@ export class GestureInterpreter {
         Math.min(1, mapRange(Math.max(-90, Math.min(90, fRoll)), -90, 90, 0, 1))
       ),
       PINCH:
+        gesture === 'CLOSED_FIST'
+          ? null
+          : Math.max(0, Math.min(1, mapRange(fPinch, 0.18, 0.55, 0, 1))),
+      FIST_OPEN_CLOSE:
         gesture === 'OPEN_PALM'
           ? 1
           : gesture === 'CLOSED_FIST'
           ? 0
-          : Math.max(0, Math.min(1, mapRange(fPinch, 0.18, 0.55, 0, 1))),
+          : null,
       NONE: null,
     };
 
