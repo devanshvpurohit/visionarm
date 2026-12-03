@@ -49,10 +49,10 @@ export class SerialManager {
   private protocolMode: SerialProtocolMode = 'M_SPACE';
   private motorToJointMap: Record<number, JointId> = {
     1: 'J1',
-    4: 'J2',
-    5: 'J3',
-    2: 'J4',
-    3: 'J5',
+    2: 'J2',
+    4: 'J3',
+    3: 'J4',
+    5: 'J5',
   };
 
   constructor(callbacks: SerialManagerCallbacks) {
